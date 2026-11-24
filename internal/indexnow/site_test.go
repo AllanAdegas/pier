@@ -8,9 +8,9 @@ import (
 )
 
 func TestOnlyHTTPSDomainsWithoutPathCanNotify(t *testing.T) {
-	got := Eligible([]string{"https://asigas.com", "http://old.example.com", "https://app.example.com/api",
-		"www.asigas.com", "https://asigas.com/", "not a domain", ""})
-	if want := []string{"asigas.com", "www.asigas.com"}; !slices.Equal(got, want) {
+	got := Eligible([]string{"https://example.org", "http://old.example.com", "https://app.example.com/api",
+		"www.example.org", "https://example.org/", "not a domain", ""})
+	if want := []string{"example.org", "www.example.org"}; !slices.Equal(got, want) {
 		t.Errorf("eligible = %v, want %v", got, want)
 	}
 }

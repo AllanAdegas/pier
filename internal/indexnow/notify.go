@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"pier/internal/platform/i18n"
 )
@@ -20,9 +21,11 @@ type Notifier struct {
 func (s *Service) Notifier(kind string) Notifier { return Notifier{service: s, kind: kind} }
 
 // Deployed runs after a successful deployment: it updates the proxies of the
-// resource and submits the changed pages of each host with notification on.
-// Every problem is reported as a warning; nothing here fails the deployment.
-func (n Notifier) Deployed(ctx context.Context, id string, report func(string)) {
+// resource and submits the changed pages of each marked host. indexed are
+// the hosts this deployment published without noindex: a host marked while
+// it ran still answers noindex, so it is announced by the next one. Every
+// problem is reported as a warning; nothing here fails the deployment.
+func (n Notifier) Deployed(ctx context.Context, id string, indexed map[string]bool, report func(string)) {
 	s := n.service
 	ctx, cancel := context.WithTimeout(ctx, deployBudget)
 	defer cancel()
@@ -30,7 +33,7 @@ func (n Notifier) Deployed(ctx context.Context, id string, report func(string)) 
 	if err != nil {
 		return
 	}
-	if hidden := unmarked(resource.Domains, sites); len(hidden) > 0 {
+	if hidden := hiddenHosts(resource.Domains, indexed); len(hidden) > 0 {
 		report(i18n.Instance().Sprintf("Fora dos buscadores (noindex): %s. Para indexar, marque em Configurações › "+
 			"Buscadores ou na seção \"Indexar nos buscadores\" do recurso.", strings.Join(hidden, ", ")))
 	}
@@ -45,6 +48,11 @@ func (n Notifier) Deployed(ctx context.Context, id string, report func(string)) 
 		report(i18n.Instance().Sprintf("AVISO: IndexNow: o proxy não foi atualizado: %s", i18n.Localize(err, i18n.Instance())))
 	}
 	for _, site := range sites {
+		if !indexed[site.Host] {
+			report(i18n.Instance().Sprintf("IndexNow: %s foi marcado durante este deploy, que o publicou com noindex; "+
+				"o próximo deploy o torna indexável e avisa os buscadores.", site.Host))
+			continue
+		}
 		outcome := s.notify(ctx, site, false)
 		if outcome.Problem {
 			report(i18n.Instance().Sprintf("AVISO: %s", outcome.Message))
@@ -68,11 +76,11 @@ func (n Notifier) IndexedHosts(ctx context.Context, id string) map[string]bool {
 	return hosts
 }
 
-// unmarked lists the routed hosts of the domains that answer noindex.
-func unmarked(domains []string, sites []Site) []string {
+// hiddenHosts lists the routed hosts a deployment published with noindex.
+func hiddenHosts(domains []string, indexed map[string]bool) []string {
 	hidden := []string{}
 	for _, host := range routedHosts(domains) {
-		if _, marked := siteOf(sites, host); !marked {
+		if !indexed[host] {
 			hidden = append(hidden, host)
 		}
 	}
@@ -111,9 +119,15 @@ func (s *Service) collect(ctx context.Context, site Site, everything bool) ([]st
 	if err := verifyKey(ctx, s.fetch, site); err != nil {
 		return nil, "", keyError{cause: err}
 	}
-	found, err := discover(ctx, s.fetch, site.Host)
+	found, err := s.discoverWhenRouted(ctx, site.Host)
 	if err != nil {
 		return nil, "", err
+	}
+	if len(found.Entries) == 0 && found.Listed > 0 {
+		return nil, "", errNoPagesOfHost
+	}
+	if len(found.Entries) == 0 {
+		return nil, "", errEmptySitemap
 	}
 	since := site.Last.SubmittedAt
 	if everything {
@@ -124,6 +138,38 @@ func (s *Service) collect(ctx context.Context, site Site, everything bool) ([]st
 		sources = i18n.Instance().Sprintf("%s (só as primeiras %d páginas)", sources, maxURLs)
 	}
 	return pending(found.Entries, since), sources, nil
+}
+
+// routeAttempts bounds the reads of a site whose route the proxy may still
+// be loading right after its containers started (1+2+4+8 s of pauses).
+const routeAttempts = 5
+
+// discoverWhenRouted reads the sitemaps, trying again while the site answers
+// as if its route did not exist yet: the key route is Pier's own and works
+// at once, but the proxy picks up the labels of new containers a little
+// later. A sitemap that never shows up is reported after the last attempt.
+func (s *Service) discoverWhenRouted(ctx context.Context, host string) (discovery, error) {
+	delay := time.Second
+	for attempt := 1; ; attempt++ {
+		found, err := discover(ctx, s.fetch, host)
+		if attempt == routeAttempts || !routeLoading(err) || s.pause(ctx, delay) != nil {
+			return found, err
+		}
+		delay *= 2
+	}
+}
+
+// routeLoading tells the answers of a proxy that has not routed the host yet.
+func routeLoading(err error) bool {
+	if errors.Is(err, errNoSitemap) {
+		return true
+	}
+	for _, status := range []int{404, 502, 503, 504} {
+		if isStatus(err, status) {
+			return true
+		}
+	}
+	return false
 }
 
 // keyError marks a failure to read the key back from the site.
@@ -159,6 +205,11 @@ func describe(err error, site Site, language i18n.Language) string {
 	case errors.As(err, &key):
 		return language.Sprintf("IndexNow: %s não respondeu com a chave (%s). Confira o DNS e o proxy; nada foi enviado.",
 			site.KeyLocation(), key.cause)
+	case errors.Is(err, errNoPagesOfHost):
+		return language.Sprintf("IndexNow: o sitemap de https://%s não lista páginas de %s, só de outro domínio; nada foi "+
+			"enviado. Um domínio que só redireciona não precisa de marca.", site.Host, site.Host)
+	case errors.Is(err, errEmptySitemap):
+		return language.Sprintf("IndexNow: o sitemap de https://%s não lista nenhuma página; nada foi enviado.", site.Host)
 	case errors.Is(err, errNoSitemap):
 		return language.Sprintf("IndexNow: nenhum sitemap encontrado em https://%s (robots.txt e /sitemap.xml).", site.Host)
 	case errors.Is(err, errTooLarge):

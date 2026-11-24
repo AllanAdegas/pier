@@ -9,12 +9,20 @@ import (
 type recordingSearch struct {
 	deployed []string
 	indexed  map[string]bool
+	// published are the hosts each Deployed call received; reads counts
+	// IndexedHosts calls.
+	published []map[string]bool
+	reads     int
 }
 
-func (r *recordingSearch) IndexedHosts(context.Context, string) map[string]bool { return r.indexed }
+func (r *recordingSearch) IndexedHosts(context.Context, string) map[string]bool {
+	r.reads++
+	return r.indexed
+}
 
-func (r *recordingSearch) Deployed(_ context.Context, id string, report func(string)) {
+func (r *recordingSearch) Deployed(_ context.Context, id string, indexed map[string]bool, report func(string)) {
 	r.deployed = append(r.deployed, id)
+	r.published = append(r.published, indexed)
 	report("IndexNow: 2 URL(s) enviadas")
 }
 
@@ -81,5 +89,27 @@ func TestStackRoutesAnswerNoindexUnlessTheHostIsMarked(t *testing.T) {
 		if hidden := strings.Contains(rendered, "X-Robots-Tag"); hidden == marked {
 			t.Errorf("marked=%v: noindex present=%v\n%s", marked, hidden, rendered)
 		}
+	}
+}
+
+// The stack notification gets the same hosts its routes were rendered with.
+func TestTheStackNotificationGetsTheRenderedHosts(t *testing.T) {
+	ctx := context.Background()
+	service, fake := newService(t)
+	search := &recordingSearch{indexed: map[string]bool{"web.example.com": true}}
+	service.SetSearchNotifier(search)
+	stack, err := service.Create(ctx, CreateInput{EnvironmentID: "env1", ServerID: "srv1", Name: "web",
+		Compose: "services:\n  web:\n    image: nginx:alpine\n", Routes: []Route{{Service: "web", Port: 80, Domain: "https://web.example.com"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.On("config --format json", `{"services":{"web":{}}}`, 0)
+	fake.On("docker image inspect", "null", 0)
+	if err := service.Deploy(ctx, stack.ID); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot := waitOperation(t, service, stack.ID); snapshot.Error != "" || len(search.published) != 1 ||
+		!search.published[0]["web.example.com"] {
+		t.Errorf("error %q, notified with %v", snapshot.Error, search.published)
 	}
 }

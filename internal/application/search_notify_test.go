@@ -9,12 +9,20 @@ import (
 type recordingSearch struct {
 	deployed []string
 	indexed  map[string]bool
+	// published are the hosts each Deployed call received; reads counts
+	// IndexedHosts calls.
+	published []map[string]bool
+	reads     int
 }
 
-func (r *recordingSearch) IndexedHosts(context.Context, string) map[string]bool { return r.indexed }
+func (r *recordingSearch) IndexedHosts(context.Context, string) map[string]bool {
+	r.reads++
+	return r.indexed
+}
 
-func (r *recordingSearch) Deployed(_ context.Context, id string, report func(string)) {
+func (r *recordingSearch) Deployed(_ context.Context, id string, indexed map[string]bool, report func(string)) {
 	r.deployed = append(r.deployed, id)
+	r.published = append(r.published, indexed)
 	report("IndexNow: 2 URL(s) enviadas")
 }
 
@@ -107,5 +115,26 @@ func TestPreviewsAlwaysAnswerNoindex(t *testing.T) {
 	compose := string(f.ex.Files["/data/pier/applications/"+rows[0].ID+"/docker-compose.yaml"])
 	if !strings.Contains(compose, "X-Robots-Tag") || len(search.deployed) != 0 {
 		t.Errorf("a preview must answer noindex and notify nobody (notified %v):\n%s", search.deployed, compose)
+	}
+}
+
+// Found in production after 0.10.0: a host was marked while its
+// deployment was building; the routes went out with noindex but the end of
+// the deployment announced the host. The hosts are read once, when the
+// routes are rendered, and the same hosts reach the notification.
+func TestTheNotificationGetsTheHostsTheRoutesWereRenderedWith(t *testing.T) {
+	fixture := newDeployFixture(t, imageConfig())
+	search := &recordingSearch{indexed: map[string]bool{}}
+	fixture.deployer.SetSearchNotifier(search)
+	fixture.ex.On("docker inspect --format '{{.State.Status}}", "running|healthy|0", 0)
+	deployment := fixture.deploy(t)
+	if deployment.Status != DeploymentFinished || search.reads != 1 || len(search.published) != 1 {
+		t.Fatalf("status %s, reads %d, notified %v", deployment.Status, search.reads, search.published)
+	}
+	if search.published[0]["demo.example.com"] {
+		t.Errorf("the host was not indexable when the routes were rendered: %v", search.published[0])
+	}
+	if _, kept := fixture.deployer.published.of(deployment.ID); kept {
+		t.Errorf("a finished deployment must not keep its hosts")
 	}
 }

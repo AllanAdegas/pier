@@ -57,11 +57,11 @@ Certificados são renovados sozinhos. O Pier avisa se um certificado estiver inv
 
 Nada do que o Pier publica aparece nos buscadores sem você marcar. O painel e os previews sempre respondem com `X-Robots-Tag: noindex, nofollow`, e todo domínio não marcado também.
 
-Para um site aparecer, marque o domínio na seção **Indexar nos buscadores** da aba **Configuração** da aplicação (ou de **Compose e domínios** na stack), ou na aba **Configurações › Buscadores**, que lista os domínios de todas as aplicações e stacks. A marca é por domínio exato: marcar `exemplo.com` não marca `www.exemplo.com` nem `app.exemplo.com`. Só domínios `https://` com uma rota sem caminho podem ser marcados; os outros ficam sempre fora.
+Para um site aparecer, marque o domínio na seção **Indexar nos buscadores** da aba **Configuração** da aplicação (ou de **Compose e domínios** na stack), ou na aba **Configurações › Buscadores**, que lista os domínios de todas as aplicações e stacks. A marca é por domínio exato: marcar `exemplo.com` não marca `www.exemplo.com` nem `app.exemplo.com`. Só domínios `https://` com uma rota sem caminho podem ser marcados; os outros ficam sempre fora. Um domínio que só redireciona para outro (como `www.exemplo.com` → `exemplo.com`) não precisa de marca: quem é indexado é o destino.
 
 Um domínio marcado:
 
-- responde sem `noindex` a partir do próximo deploy do recurso;
+- responde sem `noindex` a partir do próximo deploy do recurso. Se você marcar durante um deploy que já publicou as rotas, esse deploy mantém o `noindex` e não anuncia o domínio: o log avisa, e o deploy seguinte resolve;
 - tem uma chave do [IndexNow](https://www.indexnow.org/) publicada no próprio domínio (`https://seu-dominio/<chave>.txt`), sem você precisar criar esse arquivo no app;
 - depois de cada deploy concluído, tem o sitemap lido (as linhas `Sitemap:` do `robots.txt` ou, sem elas, `/sitemap.xml`) e as páginas que mudaram enviadas ao IndexNow. Bing, Yandex, Seznam, Naver e outros participantes recebem o aviso.
 

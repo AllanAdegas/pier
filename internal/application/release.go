@@ -199,7 +199,7 @@ func (j *job) releaseRecoverable(ctx context.Context, image string, env map[stri
 	file, err := composeFor(releaseSpec{
 		App: j.app, Image: image, ContainerName: containerName, DeploymentID: j.deployment.ID,
 		CommitSHA: j.deployment.CommitSHA, Env: env, Entry: j.server.Proxy.Entry(), Server: j.server,
-		PendingCertificates: j.pendingCertificates(ctx), Indexed: j.indexed,
+		PendingCertificates: j.pendingCertificates(ctx), Indexed: j.indexedHosts(ctx),
 	})
 	if err != nil {
 		return err

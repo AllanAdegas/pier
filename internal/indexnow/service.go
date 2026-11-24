@@ -52,6 +52,8 @@ type Service struct {
 	fetch     fetcher
 	submit    submitter
 	now       func() time.Time
+	// pause waits between attempts to read a site whose route is loading.
+	pause func(context.Context, time.Duration) error
 }
 
 // NewService creates the service. client is the HTTP client of every
@@ -60,7 +62,7 @@ func NewService(store *Store, resources Resources, proxies Proxies, publicURL fu
 	client *http.Client) *Service {
 	return &Service{store: store, resources: resources, proxies: proxies, publicURL: publicURL,
 		fetch: fetcher{client: client}, submit: submitter{client: client, endpoint: Endpoint},
-		now: func() time.Time { return time.Now().UTC() }}
+		now: func() time.Time { return time.Now().UTC() }, pause: sleep}
 }
 
 // SetEndpoint points submissions at another IndexNow endpoint (tests).
@@ -323,4 +325,16 @@ func rewriteScheme(domains []string, scheme string) []string {
 		}
 	}
 	return rewritten
+}
+
+// sleep waits for d or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }

@@ -18,7 +18,7 @@ import (
 type siteResources struct{}
 
 func (siteResources) Resource(context.Context, string, string) (indexnow.Resource, error) {
-	return indexnow.Resource{Domains: []string{"https://asigas.com"}, ServerIDs: []string{"local"}, Proxied: true}, nil
+	return indexnow.Resource{Domains: []string{"https://example.org"}, ServerIDs: []string{"local"}, Proxied: true}, nil
 }
 
 func (siteResources) List(context.Context) ([]indexnow.ResourceRef, error) {
@@ -46,7 +46,7 @@ func TestTheIndexNowKeyIsPublicAndUnknownKeysAreNotFound(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	service := indexnow.NewService(indexnow.NewStore(db), siteResources{}, localProxy{executor.NewFake()},
 		func(context.Context) string { return "" }, http.DefaultClient)
-	overview, err := service.SetEnabled(context.Background(), indexnow.KindApplication, "app", "asigas.com", true)
+	overview, err := service.SetEnabled(context.Background(), indexnow.KindApplication, "app", "example.org", true)
 	if err != nil {
 		t.Fatal(err)
 	}
