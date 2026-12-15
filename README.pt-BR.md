@@ -87,7 +87,7 @@ O Pier expõe um servidor [MCP](https://modelcontextprotocol.io) em `/mcp`. Agen
 - **Clientes só com stdio:** `PIER_URL=http://127.0.0.1:8700 PIER_TOKEN=<token> pier mcp`, ou `pierctl mcp` com o contexto da CLI.
 - **Cuidado:** logs de deploy e de containers chegam ao agente e podem conter instruções de terceiros. Dê ao token só o que a IA precisa.
 
-Requisitos para compilar: Go 1.27.4+ e Deno 2.x. Para gerenciar a própria máquina: Docker com o plugin compose.
+Requisitos para compilar: Go 1.27.5+ e Deno 2.x. Para gerenciar a própria máquina: Docker com o plugin compose.
 
 O proxy de cada servidor usa as portas 80 e 443 por padrão; em uma máquina de desenvolvimento, troque-as em Infraestrutura › servidor › Proxy antes de iniciá-lo.
 

@@ -12,7 +12,7 @@ Obrigado por querer ajudar. O Pier é software livre sob [Apache-2.0](LICENSE) e
 
 ## Ambiente de desenvolvimento
 
-Requisitos: Go 1.27.4+, Deno 2.9.5+ e, para o que mexe com containers, Docker com o plugin compose.
+Requisitos: Go 1.27.5+, Deno 2.9.5+ e, para o que mexe com containers, Docker com o plugin compose.
 
 ```sh
 git clone https://github.com/AllanAdegas/pier.git && cd pier
