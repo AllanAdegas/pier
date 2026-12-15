@@ -1,0 +1,7 @@
+# Link the static Linux binaries with the linker shipped in the Rust toolchain,
+# so macOS and Linux need no external cross compiler.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"

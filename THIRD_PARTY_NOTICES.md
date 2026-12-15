@@ -13,6 +13,21 @@ redistribute them.
 Go modules are listed in `go.mod` and web packages in `web/deno.lock`. Each is
 distributed under its own license, included with its source.
 
+## Metrics protocol tests
+
+- `github.com/google/jsonschema-go` v0.4.3 — MIT, https://github.com/google/jsonschema-go/blob/v0.4.3/LICENSE
+
+## Experimental metrics agent (`agent/`)
+
+Not part of the Pier image or binary. Exact versions, including transitive crates, are in `agent/Cargo.lock`.
+
+- `getrandom` 0.4.4 — MIT OR Apache-2.0, https://github.com/rust-random/getrandom
+- `rustix` 1.1.6 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, https://github.com/bytecodealliance/rustix
+- `serde` 1.0.230 — MIT OR Apache-2.0, https://github.com/serde-rs/serde
+- `serde_json` 1.0.157 — MIT OR Apache-2.0, https://github.com/serde-rs/json
+- `sha2` 0.11.3 — MIT OR Apache-2.0, https://github.com/RustCrypto/hashes
+- `time` 0.3.55 — MIT OR Apache-2.0, https://github.com/time-rs/time
+
 ## Interactive terminal
 
 - `github.com/creack/pty` 1.1.24 — MIT, https://github.com/creack/pty

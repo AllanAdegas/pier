@@ -140,6 +140,7 @@ func run() error {
 	connector := server.NewConnector(serverStore, keys)
 	defer connector.Close()
 	servers := server.NewService(serverStore, keys, connector)
+	servers.SetMetricsAgents(cfg.MetricsAgents, logger)
 	if err := servers.EnsureLocal(ctx, cfg.LocalRuntimeDir()); err != nil {
 		return err
 	}

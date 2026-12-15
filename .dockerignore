@@ -30,3 +30,7 @@ install.sh
 # The launch site has its own image (site/Dockerfile).
 site/
 /pier
+
+# The host collectors are built separately from the panel.
+agent/
+tools/metricsagent/

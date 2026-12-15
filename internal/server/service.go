@@ -31,16 +31,22 @@ var (
 	userPattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 )
 
+type connectionProvider interface {
+	Executor(context.Context, string) (executor.Executor, Server, error)
+	Forget(string)
+}
+
 // Service implements the server use cases.
 type Service struct {
 	store     *Store
 	keys      *KeyService
-	connector *Connector
+	connector connectionProvider
 	// metrics shares collections between callers: one costs four processes
 	// on the server, `docker stats` alone about two seconds. Without it a
 	// burst of requests (many tabs, or a client looping) piles up processes
 	// until the machine runs out of memory.
 	metrics *memo.Group[Metrics]
+	agents  metricsPilot
 }
 
 const (
@@ -209,19 +215,7 @@ func (s *Service) collectMetrics(ctx context.Context, id string) (Metrics, error
 	if err != nil {
 		return Metrics{}, err
 	}
-	metrics, err := readDockerInfo(ctx, ex)
-	if err != nil {
-		return Metrics{}, apperr.Unavailable("Não foi possível consultar o servidor: %s", describeFailure(err))
-	}
-	if err := readHostMetrics(ctx, ex, &metrics); err != nil {
-		metrics.HostError = i18n.Instance().Sprintf("Métricas do host indisponíveis ou incompletas. A coleta requer /proc do Linux acessível no servidor.")
-	}
-	if err := readDiskUsage(ctx, ex, server.DataDir, &metrics); err != nil {
-		metrics.DiskError = i18n.Instance().Sprintf("Não foi possível consultar o espaço do diretório de dados.")
-	}
-	metrics.Containers, err = readContainerUsage(ctx, ex)
-	metrics.CollectedAt = time.Now().UTC()
-	return metrics, err
+	return s.agents.collect(ctx, ex, server)
 }
 
 func readDockerInfo(ctx context.Context, ex executor.Executor) (Metrics, error) {
