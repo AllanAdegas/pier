@@ -10,7 +10,7 @@ import (
 	"pier/internal/platform/sqlite"
 )
 
-func testHistory(t *testing.T) *HistoryStore {
+func testHistory(t testing.TB) *HistoryStore {
 	t.Helper()
 	db, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "metrics.db"))
 	if err != nil {
