@@ -42,8 +42,9 @@ type job struct {
 	domains     DomainChecker
 	gitProvider GitCredentials
 	registries  *registry.Service
-	// indexed are the hosts search engines may index; nil for previews.
-	indexed map[string]bool
+	// indexed returns the hosts search engines may index, read once per
+	// deployment when its routes are rendered; nil for previews.
+	indexed func(ctx context.Context) map[string]bool
 }
 
 // Deployer executes deployments: fetch source, build image, release.
@@ -66,6 +67,9 @@ type Deployer struct {
 	deploymentReporter DeploymentReporter
 	// search tells search engines about the pages; nil notifies nobody.
 	search SearchNotifier
+	// published keeps, per running deployment, the hosts its routes were
+	// rendered as indexable with.
+	published publishedHosts
 }
 
 // SetArchiveDir sets where uploaded source archives wait for their deployment.
@@ -89,6 +93,7 @@ func (d *Deployer) Run(ctx context.Context, deploymentID string) {
 		return
 	}
 	startedAt := time.Now()
+	defer d.published.forget(deployment.ID)
 	err = d.execute(ctx, deployment, log)
 	background := context.WithoutCancel(ctx)
 	switch {
@@ -197,7 +202,7 @@ func (d *Deployer) execute(ctx context.Context, deployment Deployment, log *depl
 		return err
 	}
 	j := &job{app: app, deployment: deployment, server: target, ex: ex, log: log, env: variables, domains: d.domains, gitProvider: d.gitProvider, registries: d.images,
-		indexed: d.indexedHosts(ctx, app.ID)}
+		indexed: d.indexedFor(deployment)}
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()

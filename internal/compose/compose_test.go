@@ -315,14 +315,14 @@ func middlewaresOf(labels map[string]string) map[string]string {
 // other host answers noindex, in every proxy mode.
 func TestOnlyMarkedHostsCanBeIndexed(t *testing.T) {
 	routes := []Route{
-		{Scheme: "https", Host: "asigas.com"},
-		{Scheme: "https", Host: "asigas.com", Path: "/blog"},
-		{Scheme: "https", Host: "staging.asigas.com"},
+		{Scheme: "https", Host: "example.org"},
+		{Scheme: "https", Host: "example.org", Path: "/blog"},
+		{Scheme: "https", Host: "staging.example.org"},
 		{Scheme: "http", Host: "app.1.2.3.4.sslip.io"},
 	}
 	for name, entry := range map[string]ProxyEntry{"standard": {}, "port": {HTTPSPort: 8843}, "edge": {Edge: true}} {
 		labels := Publication{Name: "app1", Network: "pier", Routes: routes, Port: 80, Entry: entry,
-			Indexed: map[string]bool{"asigas.com": true}}.Labels()
+			Indexed: map[string]bool{"example.org": true}}.Labels()
 		header := ""
 		for key, value := range labels {
 			if strings.HasSuffix(key, "-noindex.headers.customresponseheaders.X-Robots-Tag") {
@@ -334,7 +334,7 @@ func TestOnlyMarkedHostsCanBeIndexed(t *testing.T) {
 		}
 		for router, chain := range middlewaresOf(labels) {
 			index := routerIndex.FindStringSubmatch(router)[1]
-			marked := index == "0" || index == "1" // routes of asigas.com
+			marked := index == "0" || index == "1" // routes of example.org
 			redirect := strings.HasSuffix(chain, "-https") && !strings.Contains(chain, ",")
 			switch {
 			case redirect:
@@ -348,15 +348,15 @@ func TestOnlyMarkedHostsCanBeIndexed(t *testing.T) {
 }
 
 func TestMarkingAHostRenamesTheRouters(t *testing.T) {
-	routes := []Route{{Scheme: "https", Host: "asigas.com"}}
+	routes := []Route{{Scheme: "https", Host: "example.org"}}
 	hidden := Publication{Name: "app1", Network: "pier", Routes: routes, Port: 80}.Labels()
 	indexed := Publication{Name: "app1", Network: "pier", Routes: routes, Port: 80,
-		Indexed: map[string]bool{"asigas.com": true, "unrelated.com": true}}.Labels()
+		Indexed: map[string]bool{"example.org": true, "unrelated.com": true}}.Labels()
 	if routerNames(hidden) == routerNames(indexed) {
 		t.Errorf("old and new containers must not share routers with different middlewares")
 	}
 	again := Publication{Name: "app1", Network: "pier", Routes: routes, Port: 80,
-		Indexed: map[string]bool{"asigas.com": true}}.Labels()
+		Indexed: map[string]bool{"example.org": true}}.Labels()
 	if routerNames(indexed) != routerNames(again) {
 		t.Errorf("hosts the publication does not route must not change its names")
 	}

@@ -57,11 +57,11 @@ Certificates are renewed automatically. Pier warns you if a certificate is inval
 
 Nothing Pier publishes shows up in search engines unless you mark it. The panel and previews always answer with `X-Robots-Tag: noindex, nofollow`, and so does every domain that is not marked.
 
-For a site to show up, mark its domain in the **Index in search engines** section of the **Configuration** tab of the application (or of **Compose and domains** on the stack), or in **Settings › Search engines**, which lists the domains of every application and stack. The mark is per exact domain: marking `example.com` marks neither `www.example.com` nor `app.example.com`. Only `https://` domains with a route without a path can be marked; the others always stay out.
+For a site to show up, mark its domain in the **Index in search engines** section of the **Configuration** tab of the application (or of **Compose and domains** on the stack), or in **Settings › Search engines**, which lists the domains of every application and stack. The mark is per exact domain: marking `example.com` marks neither `www.example.com` nor `app.example.com`. Only `https://` domains with a route without a path can be marked; the others always stay out. A domain that only redirects to another (such as `www.example.com` → `example.com`) needs no mark: the destination is what gets indexed.
 
 A marked domain:
 
-- answers without `noindex` from the next deployment of the resource;
+- answers without `noindex` from the next deployment of the resource. If you mark it during a deployment that already published its routes, that deployment keeps the `noindex` and does not announce the domain: the log says so, and the next deployment fixes it;
 - has an [IndexNow](https://www.indexnow.org/) key published on the domain itself (`https://your-domain/<key>.txt`), so the app does not need that file;
 - after each finished deployment, has its sitemap read (the `Sitemap:` lines of `robots.txt` or, without them, `/sitemap.xml`) and the changed pages submitted to IndexNow. Bing, Yandex, Seznam, Naver and the other participants get the notice.
 

@@ -20,15 +20,15 @@ func renderRoutes(t *testing.T, target RouteTarget, sites ...Site) dynamicFile {
 	return file
 }
 
-var asigas = Site{ID: "s1", Host: "asigas.com", Key: "0123456789abcdef0123456789abcdef"}
+var exampleSite = Site{ID: "s1", Host: "example.org", Key: "0123456789abcdef0123456789abcdef"}
 
 func TestTheLocalProxyRoutesTheKeyToThePanelContainer(t *testing.T) {
-	file := renderRoutes(t, RouteTarget{Local: true}, asigas)
+	file := renderRoutes(t, RouteTarget{Local: true}, exampleSite)
 	route := file.HTTP.Routers["pier-indexnow-s1"]
-	if route.Rule != "Host(`asigas.com`) && Path(`/0123456789abcdef0123456789abcdef.txt`)" {
+	if route.Rule != "Host(`example.org`) && Path(`/0123456789abcdef0123456789abcdef.txt`)" {
 		t.Errorf("rule = %q", route.Rule)
 	}
-	if route.Priority <= len("Host(`asigas.com`)") || route.TLS == nil || strings.Join(route.EntryPoints, ",") != "https" {
+	if route.Priority <= len("Host(`example.org`)") || route.TLS == nil || strings.Join(route.EntryPoints, ",") != "https" {
 		t.Errorf("the key must win over the app's routes on https: %+v", route)
 	}
 	if got := file.HTTP.Middlewares["pier-indexnow-s1"].ReplacePath.Path; got != "/indexnow/0123456789abcdef0123456789abcdef.txt" {
@@ -41,7 +41,7 @@ func TestTheLocalProxyRoutesTheKeyToThePanelContainer(t *testing.T) {
 }
 
 func TestARemoteProxyRoutesTheKeyToThePublicURLOfThePanel(t *testing.T) {
-	file := renderRoutes(t, RouteTarget{PanelURL: "https://pier.example.com/dashboard"}, asigas)
+	file := renderRoutes(t, RouteTarget{PanelURL: "https://pier.example.com/dashboard"}, exampleSite)
 	balancer := file.HTTP.Services["pier-indexnow"].LoadBalancer
 	if balancer.Servers[0].URL != "https://pier.example.com" || balancer.PassHostHeader {
 		t.Errorf("the remote proxy must call the panel on its own domain: %+v", balancer)
@@ -49,7 +49,7 @@ func TestARemoteProxyRoutesTheKeyToThePublicURLOfThePanel(t *testing.T) {
 }
 
 func TestBehindAnEdgeProxyTheKeyIsServedOnPlainHTTP(t *testing.T) {
-	route := renderRoutes(t, RouteTarget{Local: true, Edge: true}, asigas).HTTP.Routers["pier-indexnow-s1"]
+	route := renderRoutes(t, RouteTarget{Local: true, Edge: true}, exampleSite).HTTP.Routers["pier-indexnow-s1"]
 	if strings.Join(route.EntryPoints, ",") != "http" || route.TLS != nil {
 		t.Errorf("the Caddy in front forwards plain HTTP: %+v", route)
 	}
@@ -57,7 +57,7 @@ func TestBehindAnEdgeProxyTheKeyIsServedOnPlainHTTP(t *testing.T) {
 
 func TestNothingIsRoutedWithoutSitesOrAWayToThePanel(t *testing.T) {
 	for name, target := range map[string]RouteTarget{"no sites": {Local: true}, "remote without URL": {}, "bad URL": {PanelURL: "ftp://x"}} {
-		sites := []Site{asigas}
+		sites := []Site{exampleSite}
 		if name == "no sites" {
 			sites = nil
 		}

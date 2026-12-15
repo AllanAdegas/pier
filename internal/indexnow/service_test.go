@@ -65,7 +65,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { db.Close() })
 	f := &fixture{
 		resources: fakeResources{
-			"applications/site": {Domains: []string{"https://asigas.com", "http://legacy.com"}, ServerIDs: []string{"local"}, Proxied: true},
+			"applications/site": {Domains: []string{"https://example.org", "http://legacy.com"}, ServerIDs: []string{"local"}, Proxied: true},
 			"stacks/blog":       {Domains: []string{"https://blog.example.com"}, ServerIDs: []string{"vps"}, Proxied: true},
 		},
 		web: newFakeWeb(), local: executor.NewFake(), remote: executor.NewFake(),
@@ -79,6 +79,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	publicURL := func(context.Context) string { return f.panelURL }
 	f.service = NewService(NewStore(db), f.resources, proxies, publicURL, f.web.client())
+	f.service.pause = func(context.Context, time.Duration) error { return nil }
 	return f
 }
 
@@ -96,14 +97,21 @@ func (f *fixture) publish(t *testing.T, overview Overview) {
 	t.Helper()
 	location := overview.Hosts[0].KeyLocation
 	key := strings.TrimSuffix(location[strings.LastIndex(location, "/")+1:], ".txt")
-	f.web.pages["asigas.com/"+key+".txt"] = key + "\n"
-	f.web.pages["asigas.com/sitemap.xml"] = urlset
+	f.web.pages["example.org/"+key+".txt"] = key + "\n"
+	f.web.pages["example.org/sitemap.xml"] = urlset
 }
 
 // deployLog returns every line the notifier wrote after a deployment.
 func (f *fixture) deployLog(kind, id string) []string {
+	notifier := f.service.Notifier(kind)
+	return f.deployWith(kind, id, notifier.IndexedHosts(context.Background(), id))
+}
+
+// deployWith runs the end of a deployment whose routes were rendered with
+// the given indexable hosts.
+func (f *fixture) deployWith(kind, id string, indexed map[string]bool) []string {
 	lines := []string{}
-	f.service.Notifier(kind).Deployed(context.Background(), id, func(line string) { lines = append(lines, line) })
+	f.service.Notifier(kind).Deployed(context.Background(), id, indexed, func(line string) { lines = append(lines, line) })
 	return lines
 }
 
@@ -120,7 +128,7 @@ func (f *fixture) deploy(kind, id string) []string {
 
 func TestTurningNotificationOnServesTheKeyThroughTheProxy(t *testing.T) {
 	f := newFixture(t)
-	overview := f.enable(t, KindApplication, "site", "asigas.com")
+	overview := f.enable(t, KindApplication, "site", "example.org")
 	if !overview.Available || len(overview.Hosts) != 2 || !overview.Hosts[0].Enabled || !overview.Hosts[0].Eligible {
 		t.Fatalf("overview = %+v", overview)
 	}
@@ -128,11 +136,11 @@ func TestTurningNotificationOnServesTheKeyThroughTheProxy(t *testing.T) {
 		t.Errorf("an http host is listed as never indexable: %+v", legacy)
 	}
 	location := overview.Hosts[0].KeyLocation
-	if !strings.HasPrefix(location, "https://asigas.com/") || !strings.HasSuffix(location, ".txt") {
+	if !strings.HasPrefix(location, "https://example.org/") || !strings.HasSuffix(location, ".txt") {
 		t.Errorf("key location = %q", location)
 	}
 	written := string(f.local.Files[routeFile])
-	if !strings.Contains(written, "Host(`asigas.com`)") || !strings.Contains(written, PanelService) {
+	if !strings.Contains(written, "Host(`example.org`)") || !strings.Contains(written, PanelService) {
 		t.Errorf("route file = %s", written)
 	}
 	key := strings.TrimSuffix(location[strings.LastIndex(location, "/")+1:], ".txt")
@@ -169,22 +177,22 @@ func TestARemoteServerNeedsThePublicURLOfThePanel(t *testing.T) {
 
 func TestAHostNotifiesFromOneResourceOnly(t *testing.T) {
 	f := newFixture(t)
-	f.resources["stacks/copy"] = Resource{Domains: []string{"https://asigas.com"}, ServerIDs: []string{"local"}, Proxied: true}
-	f.enable(t, KindApplication, "site", "asigas.com")
-	_, err := f.service.SetEnabled(context.Background(), KindStack, "copy", "asigas.com", true)
+	f.resources["stacks/copy"] = Resource{Domains: []string{"https://example.org"}, ServerIDs: []string{"local"}, Proxied: true}
+	f.enable(t, KindApplication, "site", "example.org")
+	_, err := f.service.SetEnabled(context.Background(), KindStack, "copy", "example.org", true)
 	if e, ok := apperr.As(err); !ok || e.Kind != apperr.KindConflict {
 		t.Fatalf("want conflict, got %v", err)
 	}
 	// Once the application no longer has the domain, the stack takes it over.
 	f.resources["applications/site"] = Resource{Domains: []string{}, ServerIDs: []string{"local"}, Proxied: true}
-	f.enable(t, KindStack, "copy", "asigas.com")
+	f.enable(t, KindStack, "copy", "example.org")
 }
 
 func TestTurningOffOrLosingTheDomainRemovesTheRoute(t *testing.T) {
 	f := newFixture(t)
-	overview := f.enable(t, KindApplication, "site", "asigas.com")
-	key := strings.TrimSuffix(overview.Hosts[0].KeyLocation[len("https://asigas.com/"):], ".txt")
-	if _, err := f.service.SetEnabled(context.Background(), KindApplication, "site", "asigas.com", false); err != nil {
+	overview := f.enable(t, KindApplication, "site", "example.org")
+	key := strings.TrimSuffix(overview.Hosts[0].KeyLocation[len("https://example.org/"):], ".txt")
+	if _, err := f.service.SetEnabled(context.Background(), KindApplication, "site", "example.org", false); err != nil {
 		t.Fatal(err)
 	}
 	if !f.local.Ran("rm -f -- " + routeFile) {
@@ -193,8 +201,8 @@ func TestTurningOffOrLosingTheDomainRemovesTheRoute(t *testing.T) {
 	if _, err := f.service.Key(context.Background(), key+".txt"); err == nil {
 		t.Errorf("a key turned off must not be served")
 	}
-	overview = f.enable(t, KindApplication, "site", "asigas.com")
-	key = strings.TrimSuffix(overview.Hosts[0].KeyLocation[len("https://asigas.com/"):], ".txt")
+	overview = f.enable(t, KindApplication, "site", "example.org")
+	key = strings.TrimSuffix(overview.Hosts[0].KeyLocation[len("https://example.org/"):], ".txt")
 	delete(f.resources, "applications/site")
 	if _, err := f.service.Key(context.Background(), key+".txt"); err == nil {
 		t.Errorf("the key of a removed resource must not be served")
@@ -203,7 +211,7 @@ func TestTurningOffOrLosingTheDomainRemovesTheRoute(t *testing.T) {
 
 func TestADeploymentSubmitsTheSitemapAndThenOnlyWhatChanged(t *testing.T) {
 	f := newFixture(t)
-	f.publish(t, f.enable(t, KindApplication, "site", "asigas.com"))
+	f.publish(t, f.enable(t, KindApplication, "site", "example.org"))
 	lines := f.deploy(KindApplication, "site")
 	if len(lines) != 1 || !strings.Contains(lines[0], "2 URL(s)") || !strings.Contains(lines[0], "aceito (202)") {
 		t.Fatalf("log = %v", lines)
@@ -216,7 +224,7 @@ func TestADeploymentSubmitsTheSitemapAndThenOnlyWhatChanged(t *testing.T) {
 	if len(lines) != 1 || !strings.Contains(lines[0], "nenhuma página mudou") || len(f.web.sent()) != 1 {
 		t.Errorf("an unchanged sitemap must not be resent: %v", lines)
 	}
-	state, err := f.service.SubmitNow(context.Background(), KindApplication, "site", "asigas.com")
+	state, err := f.service.SubmitNow(context.Background(), KindApplication, "site", "example.org")
 	if err != nil || state.Last.URLCount != 2 || len(f.web.sent()) != 2 {
 		t.Errorf("Notify now sends everything: %+v %v", state.Last, err)
 	}
@@ -224,8 +232,8 @@ func TestADeploymentSubmitsTheSitemapAndThenOnlyWhatChanged(t *testing.T) {
 
 func TestSubmissionProblemsAreWarningsInTheLog(t *testing.T) {
 	cases := map[string]func(f *fixture){
-		"não respondeu com a chave": func(f *fixture) { f.web.pages = map[string]string{"asigas.com/sitemap.xml": urlset} },
-		"nenhum sitemap":            func(f *fixture) { delete(f.web.pages, "asigas.com/sitemap.xml") },
+		"não respondeu com a chave": func(f *fixture) { f.web.pages = map[string]string{"example.org/sitemap.xml": urlset} },
+		"nenhum sitemap":            func(f *fixture) { delete(f.web.pages, "example.org/sitemap.xml") },
 		"chave recusada (403)":      func(f *fixture) { f.web.reply = 403 },
 		"envios demais (429)":       func(f *fixture) { f.web.reply = 429 },
 		"envio recusado (400)":      func(f *fixture) { f.web.reply = 400 },
@@ -235,7 +243,7 @@ func TestSubmissionProblemsAreWarningsInTheLog(t *testing.T) {
 	}
 	for want, breakIt := range cases {
 		f := newFixture(t)
-		f.publish(t, f.enable(t, KindApplication, "site", "asigas.com"))
+		f.publish(t, f.enable(t, KindApplication, "site", "example.org"))
 		breakIt(f)
 		lines := f.deploy(KindApplication, "site")
 		if len(lines) != 1 || !strings.HasPrefix(lines[0], "AVISO: IndexNow:") || !strings.Contains(lines[0], want) {
@@ -253,10 +261,10 @@ func TestSubmissionProblemsAreWarningsInTheLog(t *testing.T) {
 func TestADeploymentListsTheHostsOutOfSearchEngines(t *testing.T) {
 	f := newFixture(t)
 	lines := f.deployLog(KindApplication, "site")
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Fora dos buscadores (noindex): asigas.com, legacy.com.") {
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Fora dos buscadores (noindex): example.org, legacy.com.") {
 		t.Fatalf("log = %v", lines)
 	}
-	f.publish(t, f.enable(t, KindApplication, "site", "asigas.com"))
+	f.publish(t, f.enable(t, KindApplication, "site", "example.org"))
 	lines = f.deployLog(KindApplication, "site")
 	if !strings.HasPrefix(lines[0], "Fora dos buscadores (noindex): legacy.com.") {
 		t.Errorf("a marked host is not out of search engines: %v", lines)
@@ -272,8 +280,8 @@ func TestOnlyMarkedHostsAreIndexable(t *testing.T) {
 	if hosts := notifier.IndexedHosts(context.Background(), "site"); len(hosts) != 0 {
 		t.Errorf("nothing is indexable before marking: %v", hosts)
 	}
-	f.enable(t, KindApplication, "site", "asigas.com")
-	if hosts := notifier.IndexedHosts(context.Background(), "site"); !hosts["asigas.com"] || len(hosts) != 1 {
+	f.enable(t, KindApplication, "site", "example.org")
+	if hosts := notifier.IndexedHosts(context.Background(), "site"); !hosts["example.org"] || len(hosts) != 1 {
 		t.Errorf("indexed = %v", hosts)
 	}
 	if hosts := notifier.IndexedHosts(context.Background(), "missing"); len(hosts) != 0 {
@@ -293,7 +301,7 @@ func TestAHostWithOnlyPathRoutesCanNeverBeIndexed(t *testing.T) {
 func TestTheInstanceViewListsTheHostsOfEveryResource(t *testing.T) {
 	f := newFixture(t)
 	f.resources["stacks/internal"] = Resource{Domains: []string{}, ServerIDs: []string{"local"}, Proxied: true}
-	f.enable(t, KindApplication, "site", "asigas.com")
+	f.enable(t, KindApplication, "site", "example.org")
 	all, err := f.service.All(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -304,5 +312,67 @@ func TestTheInstanceViewListsTheHostsOfEveryResource(t *testing.T) {
 	}
 	if len(all) != 2 || len(byID["site"].Hosts) != 2 || !byID["site"].Hosts[0].Enabled || byID["blog"].ResourceKind != KindStack {
 		t.Errorf("resources without domains are left out, the others listed: %+v", all)
+	}
+}
+
+// Found in production after 0.10.0: a host was marked while its
+// deployment was building, so the routes went out with noindex and the same
+// deployment still submitted the sitemap. A host is only announced by the
+// deployment that published it as indexable.
+func TestAHostMarkedDuringTheDeploymentWaitsForTheNextOne(t *testing.T) {
+	f := newFixture(t)
+	f.publish(t, f.enable(t, KindApplication, "site", "example.org"))
+	lines := f.deployWith(KindApplication, "site", map[string]bool{})
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "example.org foi marcado durante este deploy") || len(f.web.sent()) != 0 {
+		t.Fatalf("nothing may be submitted for a host published with noindex: %v", lines)
+	}
+	if !strings.Contains(joined, "Fora dos buscadores (noindex): example.org, legacy.com.") {
+		t.Errorf("the hosts out of search engines are the ones this deployment published with noindex: %v", lines)
+	}
+	overview, _ := f.service.Overview(context.Background(), KindApplication, "site")
+	if last := overview.Hosts[0].Last; last == nil || last.AttemptedAt != nil {
+		t.Errorf("the host keeps waiting for the next deployment: %+v", last)
+	}
+	if lines := f.deploy(KindApplication, "site"); len(lines) != 1 || !strings.Contains(lines[0], "aceito (202)") {
+		t.Errorf("the next deployment announces it: %v", lines)
+	}
+}
+
+// Found in production after 0.10.0: the sitemap of a site was
+// read one second after its container started, before the proxy loaded the
+// route, and the 404 was reported as "no sitemap".
+func TestTheSitemapIsReadAgainWhileTheRouteIsLoading(t *testing.T) {
+	f := newFixture(t)
+	f.publish(t, f.enable(t, KindApplication, "site", "example.org"))
+	waited := 0
+	f.service.pause = func(context.Context, time.Duration) error { waited++; return nil }
+	f.web.loading["example.org/robots.txt"] = 2
+	f.web.loading["example.org/sitemap.xml"] = 2
+	lines := f.deploy(KindApplication, "site")
+	if len(lines) != 1 || !strings.Contains(lines[0], "aceito (202)") || waited == 0 {
+		t.Fatalf("the route is waited for (%d pauses): %v", waited, lines)
+	}
+	f.web.loading["example.org/sitemap.xml"] = 1000
+	delete(f.web.pages, "example.org/robots.txt")
+	lines = f.deploy(KindApplication, "site")
+	if len(lines) != 1 || !strings.Contains(lines[0], "nenhum sitemap") {
+		t.Errorf("a sitemap that never shows up is still reported, within the budget: %v", lines)
+	}
+}
+
+// Found in production after 0.10.0: a www host only redirects, and
+// its sitemap lists pages of the bare domain; the log said nothing had changed.
+func TestASitemapWithoutPagesOfTheHostSaysSo(t *testing.T) {
+	f := newFixture(t)
+	f.resources["applications/site"] = Resource{Domains: []string{"https://www.example.org"}, ServerIDs: []string{"local"}, Proxied: true}
+	overview := f.enable(t, KindApplication, "site", "www.example.org")
+	location := overview.Hosts[0].KeyLocation
+	key := strings.TrimSuffix(location[strings.LastIndex(location, "/")+1:], ".txt")
+	f.web.pages["www.example.org/"+key+".txt"] = key
+	f.web.pages["www.example.org/sitemap.xml"] = urlset
+	lines := f.deploy(KindApplication, "site")
+	if len(lines) != 1 || !strings.Contains(lines[0], "não lista páginas de www.example.org") || len(f.web.sent()) != 0 {
+		t.Errorf("log = %v", lines)
 	}
 }

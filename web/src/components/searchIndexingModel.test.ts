@@ -3,7 +3,7 @@ import { assertEquals } from "jsr:@std/assert@1";
 import { canToggle, hostStatus, resourcePath, type IndexNowHost, type IndexNowOverview } from "./searchIndexingModel.ts";
 
 const host = (overrides: Partial<IndexNowHost>): IndexNowHost => ({
-  host: "asigas.com", eligible: true, reason: "", enabled: true, key_location: "https://asigas.com/k.txt", last: null, ...overrides,
+  host: "example.org", eligible: true, reason: "", enabled: true, key_location: "https://example.org/k.txt", last: null, ...overrides,
 });
 const outcome = (problem: boolean) => ({
   attempted_at: "2026-11-23T10:00:00Z", submitted_at: problem ? null : "2026-11-23T10:00:00Z",

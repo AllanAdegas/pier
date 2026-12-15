@@ -22,6 +22,13 @@ const (
 // errNoSitemap is returned when the site publishes no sitemap at all.
 var errNoSitemap = errors.New("no sitemap")
 
+// errNoPagesOfHost is returned when the sitemaps list pages, but none of
+// the host: a www that redirects to the bare domain, typically.
+var errNoPagesOfHost = errors.New("no pages of the host")
+
+// errEmptySitemap is returned when the sitemaps list no page at all.
+var errEmptySitemap = errors.New("empty sitemap")
+
 // Entry is a page listed in a sitemap.
 type Entry struct {
 	Loc      string
@@ -35,6 +42,9 @@ type discovery struct {
 	Sources []string
 	// Truncated says maxURLs was reached.
 	Truncated bool
+	// Listed counts the pages of every host the sitemaps list, to tell an
+	// empty sitemap from one that lists another host (a www that redirects).
+	Listed int
 }
 
 // sitemapDocument covers both <urlset> and <sitemapindex>.
@@ -83,6 +93,7 @@ func discover(ctx context.Context, f fetcher, host string) (discovery, error) {
 		}
 		for _, page := range document.URLs {
 			loc := strings.TrimSpace(page.Loc)
+			result.Listed++
 			if !sameHost(loc, host) || seen[loc] {
 				continue
 			}
