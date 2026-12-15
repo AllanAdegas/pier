@@ -269,43 +269,6 @@ func readDiskUsage(ctx context.Context, ex executor.Executor, dir string, metric
 	return nil
 }
 
-func readContainerUsage(ctx context.Context, ex executor.Executor) ([]ContainerUsage, error) {
-	managed, err := docker.ListManaged(ctx, ex)
-	if err != nil {
-		return nil, err
-	}
-	byName := make(map[string]docker.Container, len(managed))
-	for _, container := range managed {
-		byName[container.Name] = container
-	}
-	format := docker.FormatColumns("{{.Name}}", "{{.CPUPerc}}", "{{.MemUsage}}", "{{.MemPerc}}", "{{.NetIO}}")
-	output, err := ex.Run(ctx, shell.Join("docker", "stats", "--no-stream", "--format", format))
-	if err != nil {
-		return nil, fmt.Errorf("docker stats: %w", err)
-	}
-	stats := make(map[string][]string)
-	for _, line := range strings.Split(output, "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) < 4 {
-			continue
-		}
-		if _, isManaged := byName[fields[0]]; isManaged {
-			stats[fields[0]] = fields
-		}
-	}
-	usage := make([]ContainerUsage, 0, len(managed))
-	for _, container := range managed {
-		item := ContainerUsage{Name: container.Name, ResourceType: container.Type, ResourceID: container.ResourceID,
-			State: container.State, Status: container.Status}
-		if fields, ok := stats[container.Name]; ok && container.State == "running" {
-			item.CPUPercent, item.MemoryUsage, item.MemoryPercent = fields[1], fields[2], fields[3]
- if len(fields)>4 { item.NetworkIO=fields[4] }
-		}
-		usage = append(usage, item)
-	}
-	return usage, nil
-}
-
 // Cleanup frees disk space without touching anything Pier did not create:
 // stopped managed containers, dangling images and the build cache.
 func (s *Service) Cleanup(ctx context.Context, id string) (string, error) {
