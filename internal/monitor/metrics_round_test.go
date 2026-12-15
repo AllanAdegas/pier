@@ -95,3 +95,55 @@ func TestSamplerDestinationTotalsIndependentOfOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestRoundRefreshesDestinationsAndIsolatesBadPlacements(t *testing.T) {
+	s := testSampler(t, nil, nil)
+	results := roundFixture(t, s.Store, 3, 2)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := s.Store.DB.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(at time.Time, app string, want float64) {
+		t.Helper()
+		var cpu float64
+		err := s.Store.DB.QueryRow("SELECT cpu FROM metric_points_raw WHERE subject=? AND ts=?",
+			SubjectKey("application", app), at.Unix()).Scan(&cpu)
+		if err != nil || cpu != want {
+			t.Fatalf("%s: CPU = %v, want %v, error = %v", app, cpu, want, err)
+		}
+	}
+	// The primary counts even when absent from the additional destinations.
+	s.recordRound(t.Context(), bucketStart, results)
+	check(bucketStart, "app0", 3)
+
+	exec(`UPDATE application_placements SET destinations='[]',build_server_id='b' WHERE application_id='app0'`)
+	exec(`DELETE FROM application_placements WHERE application_id='app1'`)
+	exec(`UPDATE application_placements SET destinations='invalid' WHERE application_id='app2'`)
+	at := bucketStart.Add(time.Minute)
+	s.recordRound(t.Context(), at, results)
+	check(at, "app0", 1.5)
+	check(at, "app1", 1.5)
+	var count int
+	if err := s.Store.DB.QueryRow("SELECT COUNT(*) FROM metric_points_raw WHERE ts=?", at.Unix()).Scan(&count); err != nil || count != 6 {
+		t.Fatalf("want 2 hosts, 2 trusted destinations and 2 totals, got %d: %v", count, err)
+	}
+}
+
+func TestRoundRequiresCompleteCoveragePerMetric(t *testing.T) {
+	s := testSampler(t, nil, nil)
+	results := roundFixture(t, s.Store, 1, 2)
+	// The other host has valid memory but no CPU reading.
+	b := results["b"]
+	b.Containers = append([]server.ContainerUsage(nil), b.Containers...)
+	b.Containers[0].CPUPercent = ""
+	results["b"] = b
+	s.recordRound(t.Context(), bucketStart, results)
+	var missingCPU bool
+	var memory int64
+	err := s.Store.DB.QueryRow("SELECT cpu IS NULL,mem_used FROM metric_points_raw WHERE subject='application:app0'").Scan(&missingCPU, &memory)
+	if err != nil || !missingCPU || memory != 20<<20 {
+		t.Fatalf("want only the memory total, missing CPU = %v, memory = %d: %v", missingCPU, memory, err)
+	}
+}

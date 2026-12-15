@@ -3,7 +3,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,53 +14,28 @@ import (
 // finish. Destination subjects are internal, never accepted from an API parameter.
 // A missing destination leaves a gap in the total rather than an understated sum.
 func (s *Sampler) recordRound(ctx context.Context, at time.Time, results map[string]server.Metrics) {
-	samples := map[string]Sample{}
-	applications := map[string]map[string]Sample{}
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id FROM applications`)
+	applications, err := s.Store.roundApplications(ctx)
 	if err != nil {
 		s.Logger.Warn("metrics: inventory", "error", err)
 		return
 	}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return
-		}
-		applications[id] = map[string]Sample{}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return
-	}
+	samples := map[string]Sample{}
 	ids := make([]string, 0, len(results))
 	for id := range results {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	for _, id := range ids {
 		samples[SubjectKey("server", id)] = hostSample(results[id])
 		for subject, point := range resourceSamples(results[id].Containers) {
 			if strings.HasPrefix(subject, "application:") {
 				appID := strings.TrimPrefix(subject, "application:")
-				destinations, err := s.Store.applicationDestinations(ctx, appID)
-				if err != nil {
-					continue
-				} // fail closed for unknown or untrusted labels
-				trusted := false
-				for _, destination := range destinations {
-					if destination == id {
-						trusted = true
-					}
-				}
+				app := applications[appID]
+				index, trusted := slices.BinarySearch(app.destinations, id)
 				if !trusted {
 					continue
 				}
-				if applications[appID] == nil {
-					applications[appID] = map[string]Sample{}
-				}
-				applications[appID][id] = point
+				app.points[index] = point
 				// JSON encoding is unambiguous even when IDs contain punctuation.
 				key, _ := json.Marshal([]string{appID, id})
 				samples["application_destination:"+string(key)] = point
@@ -69,22 +44,17 @@ func (s *Sampler) recordRound(ctx context.Context, at time.Time, results map[str
 			}
 		}
 	}
-	for appID, points := range applications {
-		destinations, err := s.Store.applicationDestinations(ctx, appID)
-		if err != nil {
-			continue
-		}
+	for appID, app := range applications {
 		var cpu float64
 		var memory int64
 		cpuOK, memOK := true, true
-		for _, id := range destinations {
-			point, ok := points[id]
-			if !ok || point.CPU == nil {
+		for _, point := range app.points {
+			if point.CPU == nil {
 				cpuOK = false
 			} else {
 				cpu += *point.CPU
 			}
-			if !ok || point.MemUsed == nil {
+			if point.MemUsed == nil {
 				memOK = false
 			} else {
 				memory += *point.MemUsed
@@ -104,27 +74,36 @@ func (s *Sampler) recordRound(ctx context.Context, at time.Time, results map[str
 	}
 }
 
-// The primary is always a destination; build-only servers are not. Resource
-// identity and membership come from trusted persisted placement, not host labels.
-func (h *HistoryStore) applicationDestinations(ctx context.Context, id string) ([]string, error) {
-	var primary, raw string
-	err := h.DB.QueryRowContext(ctx, `SELECT a.server_id, COALESCE(p.destinations,'[]')
- FROM applications a LEFT JOIN application_placements p ON p.application_id=a.id WHERE a.id=?`, id).Scan(&primary, &raw)
+// The sorted destinations and their points share an index. An unreported
+// destination keeps its zero Sample, so the corresponding totals stay absent.
+type roundApplication struct {
+	destinations []string
+	points       []Sample
+}
+
+// Read placement once per round so membership checks and totals use the same
+// inventory. The primary always counts, but a build-only server does not.
+func (h *HistoryStore) roundApplications(ctx context.Context) (map[string]roundApplication, error) {
+	rows, err := h.DB.QueryContext(ctx, `SELECT a.id, a.server_id, COALESCE(p.destinations,'[]')
+		FROM applications a LEFT JOIN application_placements p ON p.application_id=a.id`)
 	if err != nil {
 		return nil, err
 	}
-	var destinations []string
-	if err := json.Unmarshal([]byte(raw), &destinations); err != nil {
-		return nil, err
+	defer rows.Close()
+	apps := make(map[string]roundApplication)
+	for rows.Next() {
+		var id, primary, raw string
+		if err := rows.Scan(&id, &primary, &raw); err != nil {
+			return nil, err
+		}
+		var destinations []string
+		if raw != "[]" && json.Unmarshal([]byte(raw), &destinations) != nil {
+			continue // An unreadable placement cannot establish membership.
+		}
+		destinations = append(destinations, primary)
+		slices.Sort(destinations)
+		destinations = slices.Compact(destinations)
+		apps[id] = roundApplication{destinations: destinations, points: make([]Sample, len(destinations))}
 	}
-	unique := map[string]bool{primary: true}
-	for _, id := range destinations {
-		unique[id] = true
-	}
-	result := make([]string, 0, len(unique))
-	for id := range unique {
-		result = append(result, id)
-	}
-	sort.Strings(result)
-	return result, nil
+	return apps, rows.Err()
 }
