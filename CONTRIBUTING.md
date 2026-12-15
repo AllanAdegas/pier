@@ -12,7 +12,7 @@ Thank you for wanting to help. Pier is free software under [Apache-2.0](LICENSE)
 
 ## Development environment
 
-Requirements: Go 1.27.4+, Deno 2.9.5+ and, for anything that touches containers, Docker with the compose plugin.
+Requirements: Go 1.27.5+, Deno 2.9.5+ and, for anything that touches containers, Docker with the compose plugin.
 
 ```sh
 git clone https://github.com/AllanAdegas/pier.git && cd pier
