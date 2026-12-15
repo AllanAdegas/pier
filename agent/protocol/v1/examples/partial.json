@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "boot_id": "0123456789abcdef0123456789abcdef",
+  "sequence": 42,
+  "collected_at": "2026-12-15T12:00:00Z",
+  "interval_seconds": 5,
+  "capabilities": {
+    "host": {
+      "data": {
+        "cpu_percent": 0,
+        "memory_total_bytes": 8388608,
+        "memory_available_bytes": 2097152,
+        "swap_total_bytes": 0,
+        "swap_used_bytes": 0,
+        "uptime_seconds": 600.5,
+        "load_average": [
+          0,
+          0.5,
+          1.5
+        ]
+      }
+    },
+    "disk": {
+      "error": "unavailable"
+    }
+  }
+}

@@ -33,6 +33,7 @@ type Config struct {
 	// DeployTimeout bounds one whole deployment (clone, build, release).
 	DeployTimeout time.Duration
 	Build         BuildLimits
+	MetricsAgents map[string]AgentMode
 	// TrustedProxies are the peers allowed to tell, through X-Forwarded-*,
 	// the address and scheme of the client they forward.
 	TrustedProxies      []netip.Prefix
@@ -66,6 +67,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	agents, err := loadMetricsAgents()
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		// Loopback by default: a panel that runs code on servers is not
 		// published to the network by accident. The container image sets
@@ -78,6 +83,7 @@ func Load() (Config, error) {
 		DeployConcurrency:   concurrency,
 		DeployTimeout:       deployTimeout,
 		Build:               build,
+		MetricsAgents:       agents,
 		TrustedProxies:      trustedProxies,
 		StatusPollInterval:  20 * time.Second,
 		SessionTTL:          14 * 24 * time.Hour,

@@ -164,6 +164,8 @@ The installer creates the `.env` from `.env.example`. The most used options:
 | `PIER_SECRET_KEY` | generated in `secret.key` | Passphrase that encrypts the stored secrets. **Losing it makes the secrets unreadable** |
 | `PIER_DEPLOY_CONCURRENCY` | `2` | Simultaneous deployments, of different applications |
 | `PIER_DEPLOY_TIMEOUT` | `1h` | Maximum time of a deployment |
+| `PIER_METRICS_AGENT` | `0` | Experimental metrics for SSH servers. Set to `1` to enable the list below. Pier does not install an agent |
+| `PIER_METRICS_AGENT_SERVERS` | empty | Comma-separated IDs and modes, such as `serverid1=shadow,serverid2=prefer`. Use `shadow` to compare, `prefer` to use valid agent readings and `off` to keep the current collector |
 | `PIER_BUILD_CPUS` / `PIER_BUILD_MEMORY` | `1` / `2g` | CPU and memory limit of each build |
 | `PIER_BUILD_MIN_FREE_GB` | `2` | Minimum free space to start a build |
 | `PIER_BUILD_CACHE_GB` | `10` | Maximum size of the build cache |
