@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"pier/internal/docker"
 	"pier/internal/platform/executor"
 	"pier/internal/platform/shell"
 )
@@ -115,7 +116,12 @@ type cgroupUsage struct {
 	CPUPercent, MemoryUsage, MemoryPercent, NetworkIO string
 }
 
-// readCgroupUsage reads the running containers in one remote command.
+// cgroupUsageMarker separates the host-network listing from the counters.
+const cgroupUsageMarker = "pier-cgroup-usage"
+
+// readCgroupUsage reads the running containers in one remote command, so a
+// remote server costs a single SSH session (the listing that names the
+// containers runs before it).
 func readCgroupUsage(ctx context.Context, ex executor.Executor, ids []string) (map[string]cgroupUsage, error) {
 	for _, id := range ids {
 		if !containerIDPattern.MatchString(id) {
@@ -124,16 +130,22 @@ func readCgroupUsage(ctx context.Context, ex executor.Executor, ids []string) (m
 	}
 	// Docker reports no traffic for containers on the host network, and their
 	// /proc net counters are the whole server's.
-	hostNetwork, err := hostNetworkContainers(ctx, ex)
+	hostNetwork := shell.Join("docker", "ps", "-q", "--no-trunc",
+		"--filter", "label="+docker.LabelManaged+"=true", "--filter", "network=host")
+	counters := shell.Join(append([]string{"awk", cgroupUsageProgram}, ids...)...)
+	output, err := ex.Run(ctx, hostNetwork+" && echo "+cgroupUsageMarker+" && "+counters)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errCgroupUsage, err)
 	}
-	command := shell.Join(append([]string{"awk", cgroupUsageProgram}, ids...)...)
-	output, err := ex.Run(ctx, command)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errCgroupUsage, err)
+	listing, readings, found := strings.Cut(output, cgroupUsageMarker+"\n")
+	if !found {
+		return nil, fmt.Errorf("%w: no counters", errCgroupUsage)
 	}
-	return parseCgroupUsage(output, ids, hostNetwork)
+	onHostNetwork := map[string]bool{}
+	for _, id := range strings.Fields(listing) {
+		onHostNetwork[id] = true
+	}
+	return parseCgroupUsage(readings, ids, onHostNetwork)
 }
 
 func parseCgroupUsage(output string, ids []string, hostNetwork map[string]bool) (map[string]cgroupUsage, error) {

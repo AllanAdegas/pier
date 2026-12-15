@@ -60,20 +60,6 @@ func readRunningUsage(ctx context.Context, ex executor.Executor, running []docke
 	return readDockerStats(ctx, ex, running)
 }
 
-// hostNetworkContainers returns the managed containers on the host network.
-func hostNetworkContainers(ctx context.Context, ex executor.Executor) (map[string]bool, error) {
-	output, err := ex.Run(ctx, shell.Join("docker", "ps", "-q", "--no-trunc",
-		"--filter", "label="+docker.LabelManaged+"=true", "--filter", "network=host"))
-	if err != nil {
-		return nil, err
-	}
-	ids := map[string]bool{}
-	for _, id := range strings.Fields(output) {
-		ids[id] = true
-	}
-	return ids, nil
-}
-
 var dockerStatsFormat = docker.FormatColumns("{{.Name}}", "{{.CPUPerc}}", "{{.MemUsage}}", "{{.MemPerc}}", "{{.NetIO}}")
 
 // readDockerStats asks the daemon only for the managed containers: stats for

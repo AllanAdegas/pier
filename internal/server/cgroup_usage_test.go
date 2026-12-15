@@ -87,8 +87,7 @@ func managedRow(id, name, state string) string {
 func TestContainerUsageReadsCgroupsWithoutDockerStats(t *testing.T) {
 	ex := executor.NewFake().
 		On("ps -a", managedRow(webID, "web", "running")+"\n"+managedRow(dbID, "old", "exited"), 0).
-		On("network=host", "", 0).
-		On("awk", cgroupHostRow+"\n"+webID+" 1000000 1250000 60000000 12288 134217728 2048 1234567", 0)
+		On("awk", cgroupUsageMarker+"\n"+cgroupHostRow+"\n"+webID+" 1000000 1250000 60000000 12288 134217728 2048 1234567", 0)
 	usage, err := readContainerUsage(context.Background(), ex)
 	if err != nil || len(usage) != 2 || usage[0].CPUPercent != "50.00%" || usage[0].NetworkIO != "2.05kB / 1.23MB" {
 		t.Fatalf("usage %+v %v", usage, err)
@@ -96,16 +95,18 @@ func TestContainerUsageReadsCgroupsWithoutDockerStats(t *testing.T) {
 	if usage[1].CPUPercent != "" || ex.Ran("docker stats") {
 		t.Fatalf("stopped containers have no usage and docker stats must not run: %v", ex.Commands)
 	}
-	if awk := ex.Commands[len(ex.Commands)-1]; !strings.Contains(awk, webID) || strings.Contains(awk, dbID) {
-		t.Fatalf("only running containers are read: %s", awk)
+	if len(ex.Commands) != 2 {
+		t.Fatalf("the listing and one command for the counters: %v", ex.Commands)
+	}
+	if awk := ex.Commands[1]; !strings.Contains(awk, webID) || strings.Contains(awk, dbID) || !strings.Contains(awk, "network=host") {
+		t.Fatalf("only running containers are read, with the host network listing: %s", awk)
 	}
 }
 
 func TestContainerUsageFallsBackToStatsOfManagedContainers(t *testing.T) {
 	ex := executor.NewFake().
 		On("ps -a", managedRow(webID, "web", "running"), 0).
-		On("network=host", "", 0).
-		On("awk", "missing "+webID, 0).
+		On("awk", cgroupUsageMarker+"\nmissing "+webID, 0).
 		On("docker stats", "web\t1.50%\t10MiB / 1GiB\t0.98%\t1kB / 2kB\nother\t90%\t1GiB / 1GiB\t99%\t0B / 0B", 0)
 	usage, err := readContainerUsage(context.Background(), ex)
 	if err != nil || usage[0].CPUPercent != "1.50%" || usage[0].NetworkIO != "1kB / 2kB" {
@@ -133,5 +134,30 @@ func TestContainerUsageSkipsStatsWithoutRunningContainers(t *testing.T) {
 	usage, err := readContainerUsage(context.Background(), ex)
 	if err != nil || len(usage) != 1 || len(ex.Commands) != 1 {
 		t.Fatalf("only the listing should run: %+v %v %v", usage, err, ex.Commands)
+	}
+}
+
+func TestCgroupUsageListsTheHostNetworkInTheSameCommand(t *testing.T) {
+	ex := executor.NewFake().On("awk", webID+"\n"+cgroupUsageMarker+"\n"+cgroupHostRow+"\n"+webID+" 0 0 1 0 max 5 5", 0)
+	usage, err := readCgroupUsage(context.Background(), ex, []string{webID})
+	if err != nil || usage[webID].NetworkIO != "0B / 0B" || len(ex.Commands) != 1 {
+		t.Fatalf("host network: %+v %v %v", usage, err, ex.Commands)
+	}
+}
+
+func TestCgroupUsageNeedsTheHostNetworkListing(t *testing.T) {
+	for name, output := range map[string]string{
+		"listing failed":  "",
+		"no counters":     webID,
+		"marker mid-line": "x " + cgroupUsageMarker + " " + cgroupHostRow,
+	} {
+		code := 0
+		if name == "listing failed" {
+			code = 1
+		}
+		ex := executor.NewFake().On("awk", output, code)
+		if _, err := readCgroupUsage(context.Background(), ex, []string{webID}); !errors.Is(err, errCgroupUsage) {
+			t.Errorf("%s: want errCgroupUsage, got %v", name, err)
+		}
 	}
 }
